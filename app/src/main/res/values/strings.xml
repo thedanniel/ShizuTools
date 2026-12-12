@@ -61,6 +61,13 @@
     <string name="universalpip">UniversalPip beta</string>
     <string name="desc_universalpip">Switch apps to picture-in-picture mode even if they don\'t allow it. May not support some launchers.</string>
     <string name="unmute_all_apps">Unmute All Apps</string>
+    <string name="filter_app_hint">Search app name or package</string>
+    <string name="no_apps_match">No apps match your search</string>
+    <string name="mute_group">Mute Group</string>
+    <string name="mute_group_desc">Mute or unmute your chosen apps together. You can also add the Mute Group tile to Quick Settings.</string>
+    <string name="mute_group_choose">Choose apps</string>
+    <string name="mute_group_mute">Mute group</string>
+    <string name="mute_group_unmute">Unmute group</string>
     <string name="disable_all_mixedaudio">Disable All MixedAudio</string>
     <string name="confirm_to_disable">Disable</string>
     <string name="confirm_to_enable">Enable</string>

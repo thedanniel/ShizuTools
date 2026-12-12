@@ -56,7 +56,7 @@ class MainActivity : AppCompatActivity() {
             LogBottomSheetDialog(this).show()
         }
         findViewById<ImageView>(R.id.github).setOnClickListener {
-            val shizukuUrl = "https://github.com/legendsayantan/shizutools"
+            val shizukuUrl = "https://github.com/thedanniel/ShizuTools"
             try {
                 startActivity(
                     Intent(

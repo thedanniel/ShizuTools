@@ -45,9 +45,9 @@ class InitialActivity : AppCompatActivity() {
 
         GradleUpdate(
             applicationContext,
-            "https://cdn.jsdelivr.net/gh/legendsayantan/ShizuTools@master/app/build.gradle",
+            "https://cdn.jsdelivr.net/gh/thedanniel/ShizuTools@master/app/build.gradle",
             86400000
-        ).checkAndNotify("https://github.com/legendsayantan/ShizuTools/releases/latest",R.drawable.baseline_file_download_24)
+        ).checkAndNotify("https://github.com/thedanniel/ShizuTools/releases/latest",R.drawable.baseline_file_download_24)
     }
 
     override fun onResume() {

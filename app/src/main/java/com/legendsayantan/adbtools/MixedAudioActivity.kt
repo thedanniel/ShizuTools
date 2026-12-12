@@ -5,7 +5,11 @@ import androidx.appcompat.app.AppCompatActivity
 import android.os.Bundle
 import android.view.ViewGroup
 import android.widget.ImageView
+import android.view.View
+import android.view.inputmethod.InputMethodManager
 import android.widget.LinearLayout
+import android.widget.TextView
+import androidx.core.widget.doAfterTextChanged
 import android.widget.Toast
 import androidx.recyclerview.widget.RecyclerView
 import com.google.android.material.button.MaterialButton
@@ -13,8 +17,10 @@ import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.textfield.TextInputEditText
 import com.google.android.material.textfield.TextInputLayout
 import com.legendsayantan.adbtools.adapters.AudioStateAdapter
+import com.legendsayantan.adbtools.adapters.CheckableAppAdapter
 import com.legendsayantan.adbtools.data.AudioState
 import com.legendsayantan.adbtools.lib.Logger.Companion.log
+import com.legendsayantan.adbtools.lib.MuteGroup
 import com.legendsayantan.adbtools.lib.ShizukuRunner
 import com.legendsayantan.adbtools.lib.Utils.Companion.initialiseStatusBar
 import com.legendsayantan.adbtools.lib.Utils.Companion.loadApps
@@ -29,6 +35,8 @@ class MixedAudioActivity : AppCompatActivity() {
     lateinit var filterBtn : ImageView
     var filterBy = ""
     lateinit var recyclerView: RecyclerView
+    lateinit var searchLayout: TextInputLayout
+    lateinit var searchInput: TextInputEditText
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -48,8 +56,102 @@ class MixedAudioActivity : AppCompatActivity() {
             create().show()
         }
         filterBtn = findViewById(R.id.imageSearch)
-        filterBtn.setOnClickListener { filter() }
+        filterBtn.setOnClickListener { toggleSearch() }
+        recyclerView = findViewById(R.id.apps)
+        searchLayout = findViewById(R.id.searchLayout)
+        searchInput = findViewById(R.id.searchInput)
+        searchInput.doAfterTextChanged {
+            filterBy = it?.toString()?.trim() ?: ""
+            applyFilter()
+        }
         findViewById<ImageView>(R.id.imageRestore).setOnClickListener { restoreAll() }
+        findViewById<ImageView>(R.id.imageMuteGroup).setOnClickListener { showMuteGroupDialog() }
+    }
+
+    private fun showMuteGroupDialog() {
+        val dialog = MaterialAlertDialogBuilder(this).apply {
+            setPositiveButton("Cancel") { _, _ -> }
+        }.create()
+        val group = MuteGroup.getApps(this)
+        dialog.setTitle(getString(R.string.mute_group))
+        dialog.setMessage(
+            getString(R.string.mute_group_desc) + "\n\n" +
+                    if (group.isEmpty()) "No apps chosen yet."
+                    else "${group.size} app(s): " + group.joinToString(", ") {
+                        focusMap[it]?.name ?: getAppName(it)
+                    }
+        )
+        val layout = LinearLayout(this)
+        layout.layoutParams = ViewGroup.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        )
+        layout.setPadding(50, 0, 50, 0)
+        layout.orientation = LinearLayout.VERTICAL
+        if (group.isNotEmpty()) {
+            listOf(true to R.string.mute_group_mute, false to R.string.mute_group_unmute)
+                .forEach { (mute, label) ->
+                    layout.addView(MaterialButton(this).apply {
+                        text = getString(label)
+                        setOnClickListener {
+                            dialog.dismiss()
+                            MuteGroup.setMuted(this@MixedAudioActivity, mute) { error ->
+                                runOnUiThread {
+                                    Toast.makeText(
+                                        this@MixedAudioActivity,
+                                        error ?: if (mute) "Group muted" else "Group unmuted",
+                                        Toast.LENGTH_SHORT
+                                    ).show()
+                                }
+                                if (error == null) reloadApps()
+                            }
+                        }
+                    })
+                }
+        }
+        layout.addView(MaterialButton(this).apply {
+            text = getString(R.string.mute_group_choose)
+            setOnClickListener {
+                dialog.dismiss()
+                chooseMuteGroupApps()
+            }
+        })
+        dialog.setView(layout)
+        dialog.show()
+    }
+
+    private fun chooseMuteGroupApps() {
+        if (focusMap.isEmpty()) {
+            Toast.makeText(this, "Apps are still loading, try again in a moment", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val selected = MuteGroup.getApps(this).toMutableSet()
+        // chosen apps first, then alphabetical
+        val apps = HashMap(focusMap).entries
+            .sortedWith(compareBy({ it.key !in selected }, { it.value.name.lowercase() }))
+            .map { it.key to it.value.name }
+        val view = layoutInflater.inflate(R.layout.dialog_app_picker, null)
+        val list = view.findViewById<RecyclerView>(R.id.pickerList)
+        val empty = view.findViewById<TextView>(R.id.pickerEmpty)
+        val search = view.findViewById<TextInputEditText>(R.id.pickerSearch)
+        val title = { "${getString(R.string.mute_group_choose)} (${selected.size} selected)" }
+        lateinit var dialog: androidx.appcompat.app.AlertDialog
+        val adapter = CheckableAppAdapter(apps, selected) { dialog.setTitle(title()) }
+        list.adapter = adapter
+        search.doAfterTextChanged {
+            adapter.filter(it?.toString() ?: "")
+            empty.visibility = if (adapter.itemCount == 0) View.VISIBLE else View.GONE
+        }
+        dialog = MaterialAlertDialogBuilder(this)
+            .setTitle(title())
+            .setView(view)
+            .setPositiveButton("Save") { _, _ ->
+                MuteGroup.setApps(this, selected)
+                Toast.makeText(this, "${selected.size} app(s) in mute group", Toast.LENGTH_SHORT).show()
+                showMuteGroupDialog()
+            }
+            .setNegativeButton("Cancel") { _, _ -> }
+            .create()
+        dialog.show()
     }
 
     private fun reloadApps() {
@@ -158,22 +260,7 @@ class MixedAudioActivity : AppCompatActivity() {
 
                                                                                         focusMap.remove("")
                                                                                         //update UI
-                                                                                        runOnUiThread {
-                                                                                            recyclerView =
-                                                                                                findViewById(
-                                                                                                    R.id.apps
-                                                                                                )
-                                                                                            recyclerView.adapter =
-                                                                                                AudioStateAdapter(
-                                                                                                    this@MixedAudioActivity,
-                                                                                                    focusMap
-                                                                                                ) { pkg, state ->
-                                                                                                    showChangeDialog(
-                                                                                                        pkg,
-                                                                                                        state
-                                                                                                    )
-                                                                                                }
-                                                                                        }
+                                                                                        runOnUiThread { applyFilter() }
                                                                                     }, errorCallback = {
                                                                                         onShizukuError(it)
                                                                                     })
@@ -220,47 +307,31 @@ class MixedAudioActivity : AppCompatActivity() {
         return pkg
     }
 
-    private fun filter() = if (filterBy.isNotBlank()) {
-        filterBy=""
-        recyclerView.adapter =
-            AudioStateAdapter(
-                this@MixedAudioActivity,
-                focusMap
-            ) { pkg, state ->
-                showChangeDialog(
-                    pkg,
-                    state
-                )
-            }
-        filterBtn.setImageResource(R.drawable.baseline_filter_list_24)
-    } else {
-        val layout = TextInputLayout(this)
-        val editText = TextInputEditText(this)
-        editText.hint = "Enter app name/package"
-        layout.addView(editText)
-        layout.setPadding(50, 0, 50, 0)
-        val dialog = MaterialAlertDialogBuilder(this)
-            .setView(layout)
-            .setCancelable(true)
-            .setTitle("Filter")
-            .setPositiveButton(
-                "Apply"
-            ) { dialog, which ->
-                filterBy = editText.text.toString()
-                recyclerView.adapter =
-                    AudioStateAdapter(
-                        this@MixedAudioActivity,
-                        focusMap.filter { it.key.contains(filterBy, true) || it.value.name.contains(filterBy, true)} as HashMap<String, AudioState>
-                    ) { pkg, state ->
-                        showChangeDialog(
-                            pkg,
-                            state
-                        )
-                    }
-                dialog.dismiss()
-                filterBtn.setImageResource(R.drawable.baseline_filter_list_off_24)
-            }
-            .show()
+    /** Shows the list, narrowed to apps whose name or package contains the search text. */
+    private fun applyFilter() {
+        val snapshot = HashMap(focusMap)
+        val data = if (filterBy.isBlank()) snapshot
+        else HashMap(snapshot.filter {
+            it.key.contains(filterBy, true) || it.value.name.contains(filterBy, true)
+        })
+        recyclerView.adapter = AudioStateAdapter(this, data) { pkg, state ->
+            showChangeDialog(pkg, state)
+        }
+    }
+
+    private fun toggleSearch() {
+        val imm = getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager
+        if (searchLayout.visibility == View.VISIBLE) {
+            searchInput.setText("")
+            searchLayout.visibility = View.GONE
+            imm.hideSoftInputFromWindow(searchInput.windowToken, 0)
+            filterBtn.setImageResource(R.drawable.baseline_filter_list_24)
+        } else {
+            searchLayout.visibility = View.VISIBLE
+            searchInput.requestFocus()
+            imm.showSoftInput(searchInput, InputMethodManager.SHOW_IMPLICIT)
+            filterBtn.setImageResource(R.drawable.baseline_filter_list_off_24)
+        }
     }
 
     private fun restoreAll(){
