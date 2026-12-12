@@ -68,63 +68,138 @@ class MixedAudioActivity : AppCompatActivity() {
         findViewById<ImageView>(R.id.imageMuteGroup).setOnClickListener { showMuteGroupDialog() }
     }
 
+    private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
+
+    private fun appLabel(pkg: String) = focusMap[pkg]?.name ?: getAppName(pkg)
+
+    /** Lists every mute group with its own mute/unmute, edit and delete buttons. */
     private fun showMuteGroupDialog() {
-        val dialog = MaterialAlertDialogBuilder(this).apply {
-            setPositiveButton("Cancel") { _, _ -> }
-        }.create()
-        val group = MuteGroup.getApps(this)
-        dialog.setTitle(getString(R.string.mute_group))
-        dialog.setMessage(
-            getString(R.string.mute_group_desc) + "\n\n" +
-                    if (group.isEmpty()) "No apps chosen yet."
-                    else "${group.size} app(s): " + group.joinToString(", ") {
-                        focusMap[it]?.name ?: getAppName(it)
-                    }
-        )
-        val layout = LinearLayout(this)
-        layout.layoutParams = ViewGroup.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
-        )
-        layout.setPadding(50, 0, 50, 0)
-        layout.orientation = LinearLayout.VERTICAL
-        if (group.isNotEmpty()) {
-            listOf(true to R.string.mute_group_mute, false to R.string.mute_group_unmute)
-                .forEach { (mute, label) ->
-                    layout.addView(MaterialButton(this).apply {
-                        text = getString(label)
-                        setOnClickListener {
-                            dialog.dismiss()
-                            MuteGroup.setMuted(this@MixedAudioActivity, mute) { error ->
-                                runOnUiThread {
-                                    Toast.makeText(
-                                        this@MixedAudioActivity,
-                                        error ?: if (mute) "Group muted" else "Group unmuted",
-                                        Toast.LENGTH_SHORT
-                                    ).show()
-                                }
-                                if (error == null) reloadApps()
-                            }
-                        }
-                    })
-                }
+        val groups = MuteGroup.getGroups(this)
+        lateinit var dialog: androidx.appcompat.app.AlertDialog
+        val list = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(4), dp(20), 0)
         }
-        layout.addView(MaterialButton(this).apply {
-            text = getString(R.string.mute_group_choose)
-            setOnClickListener {
-                dialog.dismiss()
-                chooseMuteGroupApps()
-            }
+        list.addView(TextView(this).apply {
+            text = getString(R.string.mute_group_desc)
+            setPadding(0, 0, 0, dp(12))
         })
-        dialog.setView(layout)
+        if (groups.isEmpty()) {
+            list.addView(TextView(this).apply {
+                text = "No groups yet."
+                setPadding(0, 0, 0, dp(8))
+            })
+        }
+        groups.forEachIndexed { index, g ->
+            val card = com.google.android.material.card.MaterialCardView(this).apply {
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply { bottomMargin = dp(10) }
+            }
+            val body = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(14), dp(10), dp(14), dp(6))
+            }
+            body.addView(TextView(this).apply {
+                text = g.name + if (index < MuteGroup.TILE_COUNT) "  ·  tile ${index + 1}" else ""
+                textSize = 18f
+                setTypeface(typeface, android.graphics.Typeface.BOLD)
+            })
+            body.addView(TextView(this).apply {
+                val state = if (g.muted) "Muted" else "Playing"
+                val names = g.apps.map { appLabel(it) }.sorted()
+                text = "$state  ·  ${g.apps.size} app(s)" +
+                        if (names.isEmpty()) "" else "\n" + names.joinToString(", ")
+                maxLines = 3
+                ellipsize = android.text.TextUtils.TruncateAt.END
+            })
+            val buttons = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            buttons.addView(MaterialButton(this).apply {
+                text = if (g.muted) "Unmute" else "Mute"
+                setOnClickListener {
+                    dialog.dismiss()
+                    toggleGroup(g)
+                }
+            })
+            buttons.addView(MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
+                text = "Edit"
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply { marginStart = dp(8) }
+                setOnClickListener {
+                    dialog.dismiss()
+                    editMuteGroup(g)
+                }
+            })
+            buttons.addView(MaterialButton(this, null, com.google.android.material.R.attr.borderlessButtonStyle).apply {
+                text = "Delete"
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply { marginStart = dp(4) }
+                setOnClickListener {
+                    dialog.dismiss()
+                    confirmDeleteGroup(g)
+                }
+            })
+            body.addView(buttons)
+            card.addView(body)
+            list.addView(card)
+        }
+        val scroll = android.widget.ScrollView(this).apply { addView(list) }
+        dialog = MaterialAlertDialogBuilder(this)
+            .setTitle(getString(R.string.mute_groups))
+            .setView(scroll)
+            .setPositiveButton(getString(R.string.mute_group_new)) { _, _ -> editMuteGroup(null) }
+            .setNegativeButton("Close") { _, _ -> }
+            .create()
         dialog.show()
     }
 
-    private fun chooseMuteGroupApps() {
+    private fun toggleGroup(g: MuteGroup.Group) {
+        val mute = !g.muted
+        val held = if (mute) emptySet() else MuteGroup.heldByOtherGroups(this, g.id)
+        MuteGroup.setMuted(this, g.id, mute) { error ->
+            runOnUiThread {
+                val msg = error ?: when {
+                    mute -> "${g.name} muted"
+                    held.isEmpty() -> "${g.name} unmuted"
+                    else -> "${g.name} unmuted. Still muted by another group: " +
+                            held.joinToString(", ") { appLabel(it) }
+                }
+                Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
+                showMuteGroupDialog()
+            }
+            if (error == null) reloadApps()
+        }
+    }
+
+    private fun confirmDeleteGroup(g: MuteGroup.Group) {
+        MaterialAlertDialogBuilder(this)
+            .setTitle("Delete ${g.name}?")
+            .setMessage(
+                if (g.muted) "Its apps will be unmuted, except those still muted by another group."
+                else "The apps themselves are not changed."
+            )
+            .setPositiveButton("Delete") { _, _ ->
+                MuteGroup.deleteGroup(this, g.id) { error ->
+                    runOnUiThread {
+                        Toast.makeText(this, error ?: "${g.name} deleted", Toast.LENGTH_SHORT).show()
+                        showMuteGroupDialog()
+                    }
+                    if (error == null) reloadApps()
+                }
+            }
+            .setNegativeButton("Cancel") { _, _ -> showMuteGroupDialog() }
+            .show()
+    }
+
+    /** Creates a group when [existing] is null, otherwise edits its name and apps. */
+    private fun editMuteGroup(existing: MuteGroup.Group?) {
         if (focusMap.isEmpty()) {
             Toast.makeText(this, "Apps are still loading, try again in a moment", Toast.LENGTH_SHORT).show()
             return
         }
-        val selected = MuteGroup.getApps(this).toMutableSet()
+        val selected = (existing?.apps ?: emptySet()).toMutableSet()
         // chosen apps first, then alphabetical
         val apps = HashMap(focusMap).entries
             .sortedWith(compareBy({ it.key !in selected }, { it.value.name.lowercase() }))
@@ -133,7 +208,11 @@ class MixedAudioActivity : AppCompatActivity() {
         val list = view.findViewById<RecyclerView>(R.id.pickerList)
         val empty = view.findViewById<TextView>(R.id.pickerEmpty)
         val search = view.findViewById<TextInputEditText>(R.id.pickerSearch)
-        val title = { "${getString(R.string.mute_group_choose)} (${selected.size} selected)" }
+        val nameField = view.findViewById<TextInputEditText>(R.id.pickerName)
+        val groupCount = MuteGroup.getGroups(this).size
+        nameField.setText(existing?.name ?: "Group ${groupCount + 1}")
+        val heading = if (existing == null) getString(R.string.mute_group_new) else "Edit ${existing.name}"
+        val title = { "$heading (${selected.size} selected)" }
         lateinit var dialog: androidx.appcompat.app.AlertDialog
         val adapter = CheckableAppAdapter(apps, selected) { dialog.setTitle(title()) }
         list.adapter = adapter
@@ -144,13 +223,32 @@ class MixedAudioActivity : AppCompatActivity() {
         dialog = MaterialAlertDialogBuilder(this)
             .setTitle(title())
             .setView(view)
-            .setPositiveButton("Save") { _, _ ->
-                MuteGroup.setApps(this, selected)
-                Toast.makeText(this, "${selected.size} app(s) in mute group", Toast.LENGTH_SHORT).show()
-                showMuteGroupDialog()
-            }
-            .setNegativeButton("Cancel") { _, _ -> }
+            .setPositiveButton("Save", null)
+            .setNegativeButton("Cancel") { _, _ -> showMuteGroupDialog() }
             .create()
+        dialog.setOnShowListener {
+            dialog.getButton(androidx.appcompat.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val name = nameField.text?.toString()?.trim().orEmpty()
+                val clash = MuteGroup.getGroups(this).any { it.id != existing?.id && it.name.equals(name, true) }
+                when {
+                    name.isEmpty() -> nameField.error = "Give the group a name"
+                    clash -> nameField.error = "Another group already has this name"
+                    selected.isEmpty() -> Toast.makeText(this, "Pick at least one app", Toast.LENGTH_SHORT).show()
+                    else -> {
+                        dialog.dismiss()
+                        MuteGroup.saveAndApply(this, existing?.id, name, selected.toSet()) { error ->
+                            runOnUiThread {
+                                Toast.makeText(
+                                    this, error ?: "$name saved with ${selected.size} app(s)", Toast.LENGTH_SHORT
+                                ).show()
+                                showMuteGroupDialog()
+                            }
+                            if (error == null && existing?.muted == true) reloadApps()
+                        }
+                    }
+                }
+            }
+        }
         dialog.show()
     }
 

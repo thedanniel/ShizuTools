@@ -64,10 +64,13 @@
     <string name="filter_app_hint">Search app name or package</string>
     <string name="no_apps_match">No apps match your search</string>
     <string name="mute_group">Mute Group</string>
-    <string name="mute_group_desc">Mute or unmute your chosen apps together. You can also add the Mute Group tile to Quick Settings.</string>
-    <string name="mute_group_choose">Choose apps</string>
-    <string name="mute_group_mute">Mute group</string>
-    <string name="mute_group_unmute">Unmute group</string>
+    <string name="mute_groups">Mute Groups</string>
+    <string name="mute_group_desc">Mute or unmute a set of apps in one tap. An app can be in several groups; unmuting one group keeps it muted while another of its groups is muted. Your first 3 groups also have Quick Settings tiles.</string>
+    <string name="mute_group_name_hint">Group name (e.g. Night)</string>
+    <string name="mute_group_new">New group</string>
+    <string name="mute_group_tile_1">Mute group 1</string>
+    <string name="mute_group_tile_2">Mute group 2</string>
+    <string name="mute_group_tile_3">Mute group 3</string>
     <string name="disable_all_mixedaudio">Disable All MixedAudio</string>
     <string name="confirm_to_disable">Disable</string>
     <string name="confirm_to_enable">Enable</string>

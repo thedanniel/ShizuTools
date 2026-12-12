@@ -10,6 +10,21 @@
     <com.google.android.material.textfield.TextInputLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
+        android:layout_marginBottom="8dp">
+
+        <com.google.android.material.textfield.TextInputEditText
+            android:id="@+id/pickerName"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:hint="@string/mute_group_name_hint"
+            android:inputType="textCapSentences"
+            android:maxLength="30"
+            android:maxLines="1" />
+    </com.google.android.material.textfield.TextInputLayout>
+
+    <com.google.android.material.textfield.TextInputLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
         app:endIconMode="clear_text"
         app:startIconDrawable="@drawable/baseline_filter_list_24">
 
@@ -34,6 +49,6 @@
     <androidx.recyclerview.widget.RecyclerView
         android:id="@+id/pickerList"
         android:layout_width="match_parent"
-        android:layout_height="360dp"
+        android:layout_height="320dp"
         app:layoutManager="androidx.recyclerview.widget.LinearLayoutManager" />
 </LinearLayout>

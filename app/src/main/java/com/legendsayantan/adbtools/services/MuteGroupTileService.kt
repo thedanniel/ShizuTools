@@ -1,5 +1,6 @@
 package com.legendsayantan.adbtools.services
 
+import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -10,11 +11,15 @@ import com.legendsayantan.adbtools.lib.MuteGroup
 import rikka.shizuku.Shizuku
 
 /**
- * Quick Settings tile that mutes or unmutes the MixedAudio mute group in one tap.
+ * Quick Settings tile that mutes or unmutes one mute group in one tap.
+ * Tile 1 controls the first group in MixedAudio's list, tile 2 the second, tile 3 the third.
  * Active (highlighted) means the group is muted.
  */
-class MuteGroupTileService : TileService() {
+open class MuteGroupTileService : TileService() {
+    protected open val slot = 0
     private val handler = Handler(Looper.getMainLooper())
+
+    private fun group() = MuteGroup.getGroups(this).getOrNull(slot)
 
     override fun onStartListening() {
         super.onStartListening()
@@ -23,50 +28,61 @@ class MuteGroupTileService : TileService() {
 
     override fun onClick() {
         super.onClick()
+        val group = group()
+        if (group == null) {
+            toast("Create mute group ${slot + 1} in MixedAudio first")
+            return
+        }
         if (!shizukuReady()) {
             toast("Shizuku is not running or permission is not granted")
             return
         }
-        if (MuteGroup.getApps(this).isEmpty()) {
-            toast("Pick apps for the mute group in MixedAudio first")
-            return
-        }
-        val mute = qsTile?.state != Tile.STATE_ACTIVE
-        updateTile(if (mute) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE)
-        MuteGroup.setMuted(this, mute) { error ->
+        val mute = !group.muted
+        updateTile(group.name, mute)
+        MuteGroup.setMuted(this, group.id, mute) { error ->
             handler.post {
-                if (error != null) toast("Mute group failed: $error")
+                if (error != null) toast("${group.name}: $error")
                 refresh()
             }
         }
     }
 
     private fun refresh() {
-        if (!shizukuReady() || MuteGroup.getApps(this).isEmpty()) {
-            updateTile(Tile.STATE_INACTIVE)
+        val group = group()
+        if (group == null) {
+            val tile = qsTile ?: return
+            tile.label = "Mute group ${slot + 1}"
+            tile.state = Tile.STATE_UNAVAILABLE
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) tile.subtitle = "Not set up"
+            tile.updateTile()
             return
         }
-        MuteGroup.queryMuted(this) { muted ->
-            handler.post {
-                updateTile(if (muted == true) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE)
-            }
-        }
+        updateTile(group.name, group.muted)
     }
 
-    private fun updateTile(state: Int) {
+    private fun updateTile(name: String, muted: Boolean) {
         val tile = qsTile ?: return
-        tile.state = state
+        tile.label = name
+        tile.state = if (muted) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            tile.subtitle = if (state == Tile.STATE_ACTIVE) "Muted" else "Playing"
+            tile.subtitle = if (muted) "Muted" else "Playing"
         }
         tile.updateTile()
     }
 
     private fun shizukuReady(): Boolean = try {
-        Shizuku.pingBinder() && Shizuku.checkSelfPermission() == android.content.pm.PackageManager.PERMISSION_GRANTED
+        Shizuku.pingBinder() && Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED
     } catch (e: Exception) {
         false
     }
 
     private fun toast(msg: String) = Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
+}
+
+class MuteGroupTile2Service : MuteGroupTileService() {
+    override val slot = 1
+}
+
+class MuteGroupTile3Service : MuteGroupTileService() {
+    override val slot = 2
 }
